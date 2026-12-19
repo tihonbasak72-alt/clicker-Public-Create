@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#6366f1">
+<title>Кликер</title>
+<link rel="manifest" href="manifest.json">
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: radial-gradient(circle at 50% 0%, #1e1b4b, #0f0f1a);
+    color: #fff;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    overflow: hidden;
+    user-select: none;
+  }
+  header {
+    width: 100%;
+    padding: 16px;
+    text-align: center;
+    background: rgba(255,255,255,.05);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(255,255,255,.1);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  #score {
+    font-size: 42px;
+    font-weight: 800;
+    background: linear-gradient(90deg, #6366f1, #a855f7, #ec4899);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    transition: transform .1s;
+  }
+  #score.pop { transform: scale(1.25); }
+  #levelInfo { font-size: 14px; opacity: .8; margin-top: 4px; }
+  #progressBar {
+    width: 80%;
+    height: 8px;
+    background: rgba(255,255,255,.1);
+    border-radius: 99px;
+    margin: 10px auto 0;
+    overflow: hidden;
+  }
+  #progressFill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #6366f1, #ec4899);
+    border-radius: 99px;
+    transition: width .3s;
+  }
+  main {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    width: 100%;
+  }
+  #clickBtn {
+    width: 180px;
+    height: 180px;
+    border-radius: 50%;
+    border: none;
+    background: radial-gradient(circle at 30% 30%, #a855f7, #6366f1 60%, #4f46e5);
+    box-shadow: 0 0 40px rgba(168,85,247,.6), inset 0 -8px 20px rgba(0,0,0,.3);
+    cursor: pointer;
+    font-size: 64px;
+    transition: transform .08s;
+    position: relative;
+    z-index: 2;
+  }
+  #clickBtn:active { transform: scale(.92); }
+  #clickBtn::after {
+    content: '👆';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 70px;
+  }
+  .particle {
+    position: absolute;
+    pointer-events: none;
+    font-weight: 800;
+    color: #fbbf24;
+    font-size: 24px;
+    animation: floatUp 1s ease-out forwards;
+    z-index: 5;
+  }
+  @keyframes floatUp {
+    0% { opacity: 1; transform: translate(-50%,-50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%,-150%) scale(1.6); }
+  }
+  .ripple {
+    position: absolute;
+    border: 3px solid rgba(168,85,247,.8);
+    border-radius: 50%;
+    pointer-events: none;
+    animation: rippleAnim .6s ease-out forwards;
+  }
+  @keyframes rippleAnim {
+    0% { width: 0; height: 0; opacity: 1; }
+    100% { width: 300px; height: 300px; opacity: 0; margin: -150px; }
+  }
+  #installBtn {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #22c55e;
+    color: #fff;
+    border: none;
+    padding: 12px 24px;
+    border-radius: 99px;
+    font-weight: 700;
+    cursor: pointer;
+    display: none;
+    box-shadow: 0 4px 20px rgba(34,197,94,.4);
+    z-index: 20;
+  }
+  #levelUp {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%,-50%) scale(0);
+    font-size: 48px;
+    font-weight: 900;
+    color: #fbbf24;
+    text-shadow: 0 0 30px #fbbf24;
+    pointer-events: none;
+    z-index: 30;
+    transition: transform .3s cubic-bezier(.68,-0.55,.27,1.55);
+  }
+  #levelUp.show { transform: translate(-50%,-50%) scale(1); }
+</style>
+</head>
+<body>
+<header>
+  <div id="score">0</div>
+  <div id="levelInfo">Уровень 1 · До следующего: 10</div>
+  <div id="progressBar"><div id="progressFill"></div></div>
+</header>
+<main>
+  <button id="clickBtn" aria-label="Клик"></button>
+</main>
+<button id="installBtn">⬇ Установить приложение</button>
+<div id="levelUp">LEVEL UP!</div>
+
+<script>
+  const scoreEl = document.getElementById('score');
+  const levelInfo = document.getElementById('levelInfo');
+  const progressFill = document.getElementById('progressFill');
+  const clickBtn = document.getElementById('clickBtn');
+  const levelUpEl = document.getElementById('levelUp');
+  const main = document.querySelector('main');
+
+  let clicks = parseInt(localStorage.getItem('clicks') || '0');
+  let level = parseInt(localStorage.getItem('level') || '1');
+
+  // Порог уровня = level * 10 * level (растёт квадратично)
+  function nextThreshold(lv) { return lv * lv * 10; }
+
+  function updateUI() {
+    scoreEl.textContent = clicks;
+    const threshold = nextThreshold(level);
+    const prev = level > 1 ? nextThreshold(level - 1) : 0;
+    const progress = ((clicks - prev) / (threshold - prev)) * 100;
+    progressFill.style.width = Math.min(progress, 100) + '%';
+    levelInfo.textContent = `Уровень ${level} · До следующего: ${Math.max(threshold - clicks, 0)}`;
+  }
+
+  function checkLevelUp() {
+    const threshold = nextThreshold(level);
+    if (clicks >= threshold) {
+      level++;
+      localStorage.setItem('level', level);
+      levelUpEl.classList.add('show');
+      setTimeout(() => levelUpEl.classList.remove('show'), 1200);
+    }
+  }
+
+  function spawnParticles(x, y) {
+    for (let i = 0; i < 3; i++) {
+      const p = document.createElement('div');
+      p.className = 'particle';
+      p.textContent = '+' + (1 + Math.floor(Math.random() * 3));
+      p.style.left = (x + (Math.random() - 0.5) * 60) + 'px';
+      p.style.top = (y + (Math.random() - 0.5) * 30) + 'px';
+      main.appendChild(p);
+      setTimeout(() => p.remove(), 1000);
+    }
+  }
+
+  function spawnRipple(x, y) {
+    const r = document.createElement('div');
+    r.className = 'ripple';
+    r.style.left = x + 'px';
+    r.style.top = y + 'px';
+    main.appendChild(r);
+    setTimeout(() => r.remove(), 600);
+  }
+
+  function click(e) {
+    clicks++;
+    localStorage.setItem('clicks', clicks);
+    scoreEl.classList.add('pop');
+    setTimeout(() => scoreEl.classList.remove('pop'), 100);
+
+    const rect = main.getBoundingClientRect();
+    const x = (e.clientX || e.touches?.[0]?.clientX || rect.left + rect.width/2) - rect.left;
+    const y = (e.clientY || e.touches?.[0]?.clientY || rect.top + rect.height/2) - rect.top;
+    spawnParticles(x, y);
+    spawnRipple(x, y);
+
+    if (navigator.vibrate) navigator.vibrate(15);
+
+    checkLevelUp();
+    updateUI();
+  }
+
+  clickBtn.addEventListener('click', click);
+  clickBtn.addEventListener('touchstart', e => { e.preventDefault(); click(e); }, {passive:false});
+
+  updateUI();
+
+  // PWA install
+  let deferredPrompt;
+  const installBtn = document.getElementById('installBtn');
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredPrompt = e;
+    installBtn.style.display = 'block';
+  });
+  installBtn.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    installBtn.style.display = 'none';
+  });
+
+  // Service Worker
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(console.error);
+    });
+  }
+</script>
+</body>
+</html>
